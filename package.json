@@ -1,6 +1,6 @@
 {
   "name": "dsh-fast-get-model",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSH plugin: hovering the composer model selector shows a tooltip with the three most recently used models as a horizontal quick-switch list.",
   "type": "module",
   "main": "index.js",
@@ -14,8 +14,24 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "README.zh.md",
+    "README.en.md",
+    "DETAILS.md",
+    "DETAILS.zh.md",
+    "DETAILS.en.md",
+    "CHANGES.md",
+    "assets",
+    "screenshots.json"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sozercaniekosmosa/dsh-fast-get-model.git"
+  },
+  "homepage": "https://github.com/sozercaniekosmosa/dsh-fast-get-model#readme",
+  "bugs": {
+    "url": "https://github.com/sozercaniekosmosa/dsh-fast-get-model/issues"
+  },
   "license": "MIT",
   "keywords": [
     "dsh",

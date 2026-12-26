@@ -1,0 +1,30 @@
+# dsh-fast-get-model
+
+**版本：0.1.1**
+
+[Русский](README.md) | **中文** | [English](README.en.md)
+
+DeepSeek Harness 插件：将鼠标悬停在编辑器输入框的模型选择器上时，会显示一个横向浮层，列出最近选择的三个模型（不含当前模型）。点击某个模型即可立即切换当前会话的模型。
+
+详细说明、更新记录与技术细节：
+[中文](https://github.com/sozercaniekosmosa/dsh-fast-get-model/blob/main/DETAILS.zh.md)。
+
+## 安装
+
+请先安装 DeepSeek Harness (DSH)，并确认 `dsh` 命令在 `PATH` 中可用：
+
+```sh
+dsh --version
+```
+
+然后在仓库根目录下将插件安装到所需配置（例如 `web`）：
+
+```sh
+dsh plugin --profile web add ./
+```
+
+安装完成后请重启 DSH（如果宿主已经加载了该插件，则刷新界面即可）。
+
+## 截图
+
+![模型选择器上方显示最近三个模型的浮层](https://raw.githubusercontent.com/sozercaniekosmosa/dsh-fast-get-model/main/assets/screenshot-2-tooltip-hover.png)
