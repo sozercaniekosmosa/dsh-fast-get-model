@@ -49,5 +49,6 @@
       "platform": "web",
       "immediately": true
     }
-  }
+  },
+  "icon": "assets/icon.png"
 }
