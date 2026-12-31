@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Fix the Full access double-click shortcut after an access-mode change: the plugin now recognizes two primary clicks itself instead of relying on a native `dblclick` event and a listener bound to one button node. It works for slower double clicks and when React replaces the access-level button.
+- Make the shortcut two-way. Double-clicking in Full access restores the last ordinary preset remembered for that session, validates it against the live catalog, and otherwise uses the catalog's ordinary default. The remembered preset survives reloads in the same tab.
+- Cancel a pending restore when the access mode changes before its command is sent, show a mode-appropriate tooltip in Full access, and clear the remembered click sequence when the access mode changes.
+
 ## 0.2.0
 
 - Add a **Full access** shortcut: double-click the stock access-level picker in the composer to switch the current session to `danger-full-access` immediately without the stock risk dialog. A normal click still opens the access-level menu, and the picker stays unlocked.

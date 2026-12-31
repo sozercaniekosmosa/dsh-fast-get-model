@@ -3,12 +3,19 @@
 // Registers a session-scoped slot entry in the composer toolbar. It attaches a
 // hover tooltip to the model-selector trigger showing the last three selected
 // models (MRU) excluding the current one, and recognizes a double click on the
-// stock access-level picker as a shortcut to Full access.
+// stock access-level picker as a shortcut to toggle Full access.
 //
 // Double-clicking the access-level picker switches the current session directly
 // to danger-full-access through the host's /permission command, without the
-// stock confirmation dialog. The picker stays fully usable: a single click still
-// opens its menu, and choosing another mode there leaves Full access.
+// stock confirmation dialog. A double click while Full access is active restores
+// the last ordinary preset (or the host catalog's default when the previous one
+// is unknown). The picker stays fully usable: a single click still opens its
+// menu, and choosing another mode there leaves Full access.
+//
+// The double click is recognized from a delegated sequence of two primary
+// clicks instead of a listener on the stock button. React may replace that
+// button after the first click, and human double clicks may be slower than the
+// browser's native dblclick threshold; neither must disable the shortcut.
 //
 // Model history lives in localStorage so it is shared across sessions and
 // reloads. Clicking a chip selects that model through the official client
@@ -35,7 +42,12 @@ window.__ModuleLoader__.load({
     var HIDE_DELAY_MS = 160;
     var FULL_ACCESS_PRESET = 'danger-full-access';
     var FULL_ACCESS_HINT = 'Двойной клик — включить полный доступ';
+    var FULL_ACCESS_LEAVE_HINT = 'Двойной клик — выйти из полного доступа';
     var HINT_SEPARATOR = ' · ';
+    var DOUBLE_CLICK_WINDOW_MS = 800;
+    var DOUBLE_CLICK_MAX_DISTANCE_PX = 10;
+    var DEFAULT_RESTORE_PRESET = 'workspace-write';
+    var REMEMBERED_PERMISSION_PREFIX = 'dsh-fast-get-model:permission-baseline:v1:';
 
     function isSafePresetValue(value) {
       return typeof value === 'string'
@@ -45,31 +57,76 @@ window.__ModuleLoader__.load({
         && !/[\s\u0000-\u001f]/.test(value);
     }
 
+    // Auto review is an experimental, separately acknowledged preset; derived
+    // `custom` is not selectable. Neither is a safe implicit restore target.
+    function isRestorablePreset(value) {
+      return isSafePresetValue(value)
+        && value !== 'custom'
+        && value !== 'auto'
+        && value !== FULL_ACCESS_PRESET;
+    }
+
     function stripFullAccessHint(title) {
-      var suffix = HINT_SEPARATOR + FULL_ACCESS_HINT;
-      if (title === FULL_ACCESS_HINT) return '';
-      if (title.length >= suffix.length && title.slice(-suffix.length) === suffix) {
-        return title.slice(0, -suffix.length);
+      var value = typeof title === 'string' ? title : '';
+      var hints = [FULL_ACCESS_HINT, FULL_ACCESS_LEAVE_HINT];
+      for (var i = 0; i < hints.length; i++) {
+        var hint = hints[i];
+        var suffix = HINT_SEPARATOR + hint;
+        if (value === hint) value = '';
+        else if (value.length >= suffix.length && value.slice(-suffix.length) === suffix) {
+          value = value.slice(0, -suffix.length);
+        }
       }
-      return title;
+      return value;
     }
 
     // Add a native hover hint without discarding the access-level description
     // owned by the host. Re-applying is idempotent because every Host render
     // may overwrite the button's title attribute.
-    function syncFullAccessHint(trigger, available) {
+    function syncFullAccessHint(trigger, currentValue, disabled) {
       if (typeof trigger.getAttribute !== 'function') return;
       var title = trigger.getAttribute('title') || '';
       var base = stripFullAccessHint(title);
-      if (!available) {
-        if (title !== base) {
-          if (base === '') trigger.removeAttribute('title');
-          else trigger.setAttribute('title', base);
-        }
-        return;
+      var hint = currentValue === null || disabled
+        ? ''
+        : currentValue === FULL_ACCESS_PRESET
+          ? FULL_ACCESS_LEAVE_HINT
+          : FULL_ACCESS_HINT;
+      var next = hint === '' ? base : base === '' ? hint : base + HINT_SEPARATOR + hint;
+      if (next === '') {
+        if (trigger.getAttribute('title') !== null) trigger.removeAttribute('title');
+      } else if (title !== next) {
+        trigger.setAttribute('title', next);
       }
-      var next = base === '' ? FULL_ACCESS_HINT : base + HINT_SEPARATOR + FULL_ACCESS_HINT;
-      if (title !== next) trigger.setAttribute('title', next);
+    }
+
+    // The composer is mounted per session. Keep the last ordinary preset for
+    // each session for this tab (sessionStorage survives a reload, the Map is
+    // the fallback when storage is unavailable). Presets are re-validated
+    // against the live host catalog before they are restored.
+    var rememberedPermissions = new Map();
+
+    function readRememberedPermission(sessionId) {
+      if (typeof sessionId !== 'string' || sessionId === '') return null;
+      var stored = null;
+      try {
+        if (typeof window !== 'undefined' && window.sessionStorage) {
+          stored = window.sessionStorage.getItem(REMEMBERED_PERMISSION_PREFIX + sessionId);
+        }
+      } catch (e) { /* storage may be unavailable */ }
+      if (isRestorablePreset(stored)) return stored;
+      var cached = rememberedPermissions.get(sessionId);
+      return isRestorablePreset(cached) ? cached : null;
+    }
+
+    function writeRememberedPermission(sessionId, preset) {
+      if (typeof sessionId !== 'string' || sessionId === '' || !isRestorablePreset(preset)) return;
+      rememberedPermissions.set(sessionId, preset);
+      try {
+        if (typeof window !== 'undefined' && window.sessionStorage) {
+          window.sessionStorage.setItem(REMEMBERED_PERMISSION_PREFIX + sessionId, preset);
+        }
+      } catch (e) { /* storage may be unavailable */ }
     }
 
     /* ------------------------------------------------------------- history -- */
@@ -204,9 +261,9 @@ window.__ModuleLoader__.load({
 
     /**
      * Turns a double click on the stock access-level picker into a direct
-     * switch to Full access. Nothing extra is rendered: the picker stays fully
-     * usable for a regular click, and the Host's projection remains the source
-     * of truth for the current access level.
+     * switch between Full access and the previous ordinary preset. Nothing
+     * extra is rendered: the picker stays fully usable for a regular click, and
+     * the Host's projection remains the source of truth for the current level.
      */
     function FullAccessShortcut(props) {
       var sessionId = props.sessionId;
@@ -218,13 +275,16 @@ window.__ModuleLoader__.load({
       var currentValue = selection && typeof selection.currentValue === 'string'
         ? selection.currentValue
         : null;
-      var currentIsFull = currentValue === FULL_ACCESS_PRESET;
 
       var hostRef = useRef(null);
       var triggerRef = useRef(null);
       var busyRef = useRef(false);
       var requestRef = useRef(0);
       var activeSessionRef = useRef(sessionId);
+      var lastClickRef = useRef(null);
+      var currentValueRef = useRef(currentValue);
+      var lastKnownValueRef = useRef(currentValue);
+      currentValueRef.current = currentValue;
       var errorState = useState(null);
       var error = errorState[0];
       var setError = errorState[1];
@@ -243,6 +303,20 @@ window.__ModuleLoader__.load({
         };
       }, [sessionId]);
 
+      // Remember the last ordinary preset so leaving Full access returns to
+      // the mode the session actually had, even after switching sessions. A
+      // projection change also invalidates any in-flight activation and starts
+      // a fresh click sequence.
+      useEffect(function () {
+        if (lastKnownValueRef.current !== currentValue) {
+          lastKnownValueRef.current = currentValue;
+          requestRef.current += 1;
+          busyRef.current = false;
+        }
+        if (isRestorablePreset(currentValue)) writeRememberedPermission(sessionId, currentValue);
+        lastClickRef.current = null;
+      }, [currentValue, sessionId]);
+
       // Keep the failure alert from floating over unrelated UI after scrolling.
       useEffect(function () {
         if (error === null || typeof window === 'undefined') return undefined;
@@ -256,33 +330,111 @@ window.__ModuleLoader__.load({
       }, [error]);
 
       function activate() {
-        if (busyRef.current || currentValue === null || currentIsFull) return;
+        if (busyRef.current || currentValue === null) return;
         var generation = ++requestRef.current;
         busyRef.current = true;
         setError(null);
-        Promise.resolve()
-          .then(function () { return props.setPermission(FULL_ACCESS_PRESET); })
-          .then(function (result) {
-            if (generation !== requestRef.current) return;
-            if (!result || result.ok === false) {
-              var detail = '';
-              if (result && result.error) {
-                detail = (result.error.code ? result.error.code + ': ' : '') + (result.error.message || '');
-              }
-              setError('Не удалось включить полный доступ' + (detail !== '' ? ': ' + detail : ''));
+
+        var target;
+        if (currentValue === FULL_ACCESS_PRESET) {
+          var remembered = readRememberedPermission(sessionId);
+          target = Promise.resolve().then(function () {
+            return typeof props.resolveRestorePermission === 'function'
+              ? props.resolveRestorePermission(remembered)
+              : remembered || DEFAULT_RESTORE_PRESET;
+          });
+        } else {
+          target = Promise.resolve(FULL_ACCESS_PRESET);
+        }
+
+        target
+          .then(function (preset) {
+            if (generation !== requestRef.current || currentValueRef.current !== currentValue) return null;
+            if (!isSafePresetValue(preset) || preset === 'custom' || preset === currentValue) {
+              setError('Не удалось переключить режим доступа: подходящий режим не найден');
+              return null;
             }
+            return Promise.resolve()
+              .then(function () { return props.setPermission(preset); })
+              .then(function (result) {
+                if (generation !== requestRef.current) return;
+                if (!result || result.ok === false) {
+                  var detail = '';
+                  if (result && result.error) {
+                    detail = (result.error.code ? result.error.code + ': ' : '') + (result.error.message || '');
+                  }
+                  setError('Не удалось переключить режим доступа' + (detail !== '' ? ': ' + detail : ''));
+                }
+              });
           })
           .catch(function (failure) {
             if (generation !== requestRef.current) return;
-            setError('Не удалось включить полный доступ: ' + (failure && failure.message ? failure.message : String(failure)));
+            setError('Не удалось переключить режим доступа: ' + (failure && failure.message ? failure.message : String(failure)));
           })
           .then(function () {
             if (generation === requestRef.current) busyRef.current = false;
           });
       }
 
-      // The stock permission slot is a single occupant, so bind to its trigger
-      // instead of replacing it. Re-bind if the Host swaps the button node.
+      // Listen for the clicks themselves rather than for a dblclick on a
+      // particular button node. React can replace that node after the first
+      // click (the stock menu opens), and a slower human double click may not
+      // produce a native dblclick at all. Delegation keeps both cases working.
+      useEffect(function () {
+        if (currentValue === null || typeof document === 'undefined') return undefined;
+
+        function resetClickSequence() { lastClickRef.current = null; }
+        function onKeyDown(event) {
+          if (event.key === 'Escape') resetClickSequence();
+        }
+        function onClick(event) {
+          if (event.button !== 0 || event.detail === 0
+            || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+            lastClickRef.current = null;
+            return;
+          }
+          var target = event.target instanceof Element ? event.target.closest('button') : null;
+          var host = hostRef.current;
+          var slot = target === null ? null : target.closest('[data-slot="conversation.input.permission"]');
+          var card = host === null ? null : host.closest('[data-composer-card]');
+          if (target === null || slot === null || card === null
+            || slot.closest('[data-composer-card]') !== card) {
+            lastClickRef.current = null;
+            return;
+          }
+          if (target.disabled) {
+            lastClickRef.current = null;
+            return;
+          }
+
+          var last = lastClickRef.current;
+          if (last !== null
+            && event.timeStamp - last.time >= 0
+            && event.timeStamp - last.time <= DOUBLE_CLICK_WINDOW_MS
+            && Math.abs(event.clientX - last.x) <= DOUBLE_CLICK_MAX_DISTANCE_PX
+            && Math.abs(event.clientY - last.y) <= DOUBLE_CLICK_MAX_DISTANCE_PX) {
+            lastClickRef.current = null;
+            activate();
+            return;
+          }
+          lastClickRef.current = { time: event.timeStamp, x: event.clientX, y: event.clientY };
+        }
+
+        document.addEventListener('click', onClick, true);
+        document.addEventListener('keydown', onKeyDown, true);
+        if (typeof window !== 'undefined') window.addEventListener('blur', resetClickSequence);
+        return function () {
+          document.removeEventListener('click', onClick, true);
+          document.removeEventListener('keydown', onKeyDown, true);
+          if (typeof window !== 'undefined') window.removeEventListener('blur', resetClickSequence);
+          lastClickRef.current = null;
+        };
+      }, [currentValue, sessionId]);
+
+      // The stock permission slot is a single occupant, so keep its trigger
+      // and only decorate its tooltip. Click handling above does not depend on
+      // this binding, so replacing the button can no longer disable the
+      // shortcut.
       useEffect(function () {
         var host = hostRef.current;
         if (currentValue === null || !host || typeof document === 'undefined') return undefined;
@@ -297,36 +449,24 @@ window.__ModuleLoader__.load({
           }
           return null;
         }
-        function onDoubleClick(event) {
-          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-          if (trigger === null || trigger.disabled) return;
-          if (currentValue === null || currentValue === FULL_ACCESS_PRESET) return;
-          event.preventDefault();
-          activate();
-        }
         function detach() {
           if (trigger === null) return;
-          trigger.removeEventListener('dblclick', onDoubleClick);
           trigger.removeAttribute('data-dsh-fast-get-model');
-          syncFullAccessHint(trigger, false);
+          syncFullAccessHint(trigger, null, true);
           if (triggerRef.current === trigger) triggerRef.current = null;
           trigger = null;
         }
         function bind() {
           var next = findPermissionTrigger();
-          if (next === trigger) {
+          if (next !== trigger) {
+            detach();
+            trigger = next;
             if (trigger !== null) {
-              syncFullAccessHint(trigger, !trigger.disabled && currentValue !== FULL_ACCESS_PRESET);
+              triggerRef.current = trigger;
+              trigger.setAttribute('data-dsh-fast-get-model', 'full-access-trigger');
             }
-            return;
           }
-          detach();
-          trigger = next;
-          if (trigger === null) return;
-          triggerRef.current = trigger;
-          trigger.setAttribute('data-dsh-fast-get-model', 'full-access-trigger');
-          trigger.addEventListener('dblclick', onDoubleClick);
-          syncFullAccessHint(trigger, !trigger.disabled && currentValue !== FULL_ACCESS_PRESET);
+          if (trigger !== null) syncFullAccessHint(trigger, currentValue, trigger.disabled);
         }
 
         var observer = new MutationObserver(bind);
@@ -753,6 +893,46 @@ window.__ModuleLoader__.load({
           });
       }
 
+      // Full access is one-way through the command above: remember the previous
+      // ordinary preset per session, and use the host catalog to validate it or
+      // when that memory is empty (for example when the session was already in
+      // Full access when this tab first opened it).
+      function resolveRestorePermission(remembered) {
+        var fallback = isRestorablePreset(remembered) ? remembered : DEFAULT_RESTORE_PRESET;
+        var remote = null;
+        try {
+          remote = typeof ctx.get === 'function' ? ctx.get('remote.permissionPresets') : null;
+          if ((!remote || typeof remote.catalog !== 'function') && typeof ctx.get === 'function') {
+            var root = ctx.get('remote');
+            if (root && root.permissionPresets) remote = root.permissionPresets;
+          }
+        } catch (failure) {
+          remote = null;
+        }
+        if (!remote || typeof remote.catalog !== 'function') return Promise.resolve(fallback);
+        return Promise.resolve(remote.catalog())
+          .then(function (result) {
+            if (!result || result.ok === false || !result.value) return fallback;
+            var catalog = result.value;
+            var candidates = [];
+            var options = Array.isArray(catalog.options) ? catalog.options : [];
+            for (var i = 0; i < options.length; i++) {
+              var option = options[i];
+              if (option && isRestorablePreset(option.value)) candidates.push(option.value);
+            }
+            if (candidates.length === 0) return null;
+            if (isRestorablePreset(remembered) && candidates.indexOf(remembered) !== -1) {
+              return remembered;
+            }
+            if (isRestorablePreset(catalog.defaultPreset)
+              && candidates.indexOf(catalog.defaultPreset) !== -1) {
+              return catalog.defaultPreset;
+            }
+            return candidates[0];
+          })
+          .catch(function () { return fallback; });
+      }
+
       ctx.slots.inject('conversation.input.left', function () {
         return ctx.slots.register({
           name: 'conversation.input.left',
@@ -766,6 +946,7 @@ window.__ModuleLoader__.load({
               directory: directory.store,
               select: function (selection) { return directory.select(selection); },
               setPermission: function (preset) { return changePermission(sessionId, preset); },
+              resolveRestorePermission: resolveRestorePermission,
             };
           },
         }, ComposerEnhancements);

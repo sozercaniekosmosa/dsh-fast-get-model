@@ -1,15 +1,15 @@
 # dsh-fast-get-model
 
-**Version: 0.2.0**
+**Version: 0.2.1**
 
 [Русский](README.md) | [中文](README.zh.md) | **English**
 
 A DeepSeek Harness plugin: hovering over the composer's model selector shows a horizontal tooltip with the three most recently selected models (excluding the current one). Clicking a model immediately switches the session to it.
 
-Double-clicking the stock access-level selector in the composer switches the current
-session to `danger-full-access` immediately, without an extra confirmation dialog.
-A regular click still opens the access-level menu, where another mode can be selected
-to leave Full access.
+Double-clicking the stock access-level selector in the composer toggles the
+current session between `danger-full-access` and the last ordinary mode, without
+an extra confirmation dialog. A regular click still opens the access-level menu,
+where another mode can be selected.
 
 Detailed notes, changelog, and technical details:
 [English](https://github.com/sozercaniekosmosa/dsh-fast-get-model/blob/main/DETAILS.en.md).
