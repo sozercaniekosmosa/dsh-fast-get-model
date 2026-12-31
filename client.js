@@ -1,13 +1,18 @@
 // dsh-fast-get-model — client half.
 //
-// Registers an invisible session-scoped slot entry in the composer toolbar.
-// It finds the real model-selector trigger button inside the same
-// [data-composer-card], attaches hover handlers to it, and portals a tooltip
-// showing the last three selected models (MRU) excluding the current one.
+// Registers a session-scoped slot entry in the composer toolbar. It attaches a
+// hover tooltip to the model-selector trigger showing the last three selected
+// models (MRU) excluding the current one, and recognizes a double click on the
+// stock access-level picker as a shortcut to Full access.
 //
-// History lives in localStorage so it is shared across sessions and reloads.
-// Clicking a chip selects that model through the official client service
-// `modelDirectories`, keeping the stock model menu and /model in sync.
+// Double-clicking the access-level picker switches the current session directly
+// to danger-full-access through the host's /permission command, without the
+// stock confirmation dialog. The picker stays fully usable: a single click still
+// opens its menu, and choosing another mode there leaves Full access.
+//
+// Model history lives in localStorage so it is shared across sessions and
+// reloads. Clicking a chip selects that model through the official client
+// service `modelDirectories`, keeping the stock model menu and /model in sync.
 window.__ModuleLoader__.load({
   id: 'dsh-fast-get-model',
   factory: function (require) {
@@ -28,6 +33,44 @@ window.__ModuleLoader__.load({
     var MAX_ITEMS = 20;
     var SHOW_COUNT = 3;
     var HIDE_DELAY_MS = 160;
+    var FULL_ACCESS_PRESET = 'danger-full-access';
+    var FULL_ACCESS_HINT = 'Двойной клик — включить полный доступ';
+    var HINT_SEPARATOR = ' · ';
+
+    function isSafePresetValue(value) {
+      return typeof value === 'string'
+        && value.length > 0
+        && value.length <= 128
+        && value.charAt(0) !== '/'
+        && !/[\s\u0000-\u001f]/.test(value);
+    }
+
+    function stripFullAccessHint(title) {
+      var suffix = HINT_SEPARATOR + FULL_ACCESS_HINT;
+      if (title === FULL_ACCESS_HINT) return '';
+      if (title.length >= suffix.length && title.slice(-suffix.length) === suffix) {
+        return title.slice(0, -suffix.length);
+      }
+      return title;
+    }
+
+    // Add a native hover hint without discarding the access-level description
+    // owned by the host. Re-applying is idempotent because every Host render
+    // may overwrite the button's title attribute.
+    function syncFullAccessHint(trigger, available) {
+      if (typeof trigger.getAttribute !== 'function') return;
+      var title = trigger.getAttribute('title') || '';
+      var base = stripFullAccessHint(title);
+      if (!available) {
+        if (title !== base) {
+          if (base === '') trigger.removeAttribute('title');
+          else trigger.setAttribute('title', base);
+        }
+        return;
+      }
+      var next = base === '' ? FULL_ACCESS_HINT : base + HINT_SEPARATOR + FULL_ACCESS_HINT;
+      if (title !== next) trigger.setAttribute('title', next);
+    }
 
     /* ------------------------------------------------------------- history -- */
 
@@ -158,6 +201,210 @@ window.__ModuleLoader__.load({
     }
 
     /* ----------------------------------------------------------- component -- */
+
+    /**
+     * Turns a double click on the stock access-level picker into a direct
+     * switch to Full access. Nothing extra is rendered: the picker stays fully
+     * usable for a regular click, and the Host's projection remains the source
+     * of truth for the current access level.
+     */
+    function FullAccessShortcut(props) {
+      var sessionId = props.sessionId;
+      // `useProjection` is part of the current session-slot kit. Keep the
+      // existing model tooltip usable if an older host lacks that hook.
+      var selection = typeof props.useProjection === 'function'
+        ? props.useProjection('permissions')
+        : undefined;
+      var currentValue = selection && typeof selection.currentValue === 'string'
+        ? selection.currentValue
+        : null;
+      var currentIsFull = currentValue === FULL_ACCESS_PRESET;
+
+      var hostRef = useRef(null);
+      var triggerRef = useRef(null);
+      var busyRef = useRef(false);
+      var requestRef = useRef(0);
+      var activeSessionRef = useRef(sessionId);
+      var errorState = useState(null);
+      var error = errorState[0];
+      var setError = errorState[1];
+
+      // A pending switch belongs to the session that started it. Changing the
+      // session cancels its visible result on the newly selected session.
+      useEffect(function () {
+        if (activeSessionRef.current !== sessionId) {
+          activeSessionRef.current = sessionId;
+          requestRef.current += 1;
+          busyRef.current = false;
+          setError(null);
+        }
+        return function () {
+          if (activeSessionRef.current === sessionId) requestRef.current += 1;
+        };
+      }, [sessionId]);
+
+      // Keep the failure alert from floating over unrelated UI after scrolling.
+      useEffect(function () {
+        if (error === null || typeof window === 'undefined') return undefined;
+        function dismiss() { setError(null); }
+        window.addEventListener('resize', dismiss);
+        window.addEventListener('scroll', dismiss, true);
+        return function () {
+          window.removeEventListener('resize', dismiss);
+          window.removeEventListener('scroll', dismiss, true);
+        };
+      }, [error]);
+
+      function activate() {
+        if (busyRef.current || currentValue === null || currentIsFull) return;
+        var generation = ++requestRef.current;
+        busyRef.current = true;
+        setError(null);
+        Promise.resolve()
+          .then(function () { return props.setPermission(FULL_ACCESS_PRESET); })
+          .then(function (result) {
+            if (generation !== requestRef.current) return;
+            if (!result || result.ok === false) {
+              var detail = '';
+              if (result && result.error) {
+                detail = (result.error.code ? result.error.code + ': ' : '') + (result.error.message || '');
+              }
+              setError('Не удалось включить полный доступ' + (detail !== '' ? ': ' + detail : ''));
+            }
+          })
+          .catch(function (failure) {
+            if (generation !== requestRef.current) return;
+            setError('Не удалось включить полный доступ: ' + (failure && failure.message ? failure.message : String(failure)));
+          })
+          .then(function () {
+            if (generation === requestRef.current) busyRef.current = false;
+          });
+      }
+
+      // The stock permission slot is a single occupant, so bind to its trigger
+      // instead of replacing it. Re-bind if the Host swaps the button node.
+      useEffect(function () {
+        var host = hostRef.current;
+        if (currentValue === null || !host || typeof document === 'undefined') return undefined;
+        var card = host.closest('[data-composer-card]');
+        if (!card) return undefined;
+        var trigger = null;
+
+        function findPermissionTrigger() {
+          var candidates = card.querySelectorAll('[data-slot="conversation.input.permission"] button');
+          for (var i = 0; i < candidates.length; i++) {
+            if (candidates[i].closest('[data-composer-card]') === card) return candidates[i];
+          }
+          return null;
+        }
+        function onDoubleClick(event) {
+          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+          if (trigger === null || trigger.disabled) return;
+          if (currentValue === null || currentValue === FULL_ACCESS_PRESET) return;
+          event.preventDefault();
+          activate();
+        }
+        function detach() {
+          if (trigger === null) return;
+          trigger.removeEventListener('dblclick', onDoubleClick);
+          trigger.removeAttribute('data-dsh-fast-get-model');
+          syncFullAccessHint(trigger, false);
+          if (triggerRef.current === trigger) triggerRef.current = null;
+          trigger = null;
+        }
+        function bind() {
+          var next = findPermissionTrigger();
+          if (next === trigger) {
+            if (trigger !== null) {
+              syncFullAccessHint(trigger, !trigger.disabled && currentValue !== FULL_ACCESS_PRESET);
+            }
+            return;
+          }
+          detach();
+          trigger = next;
+          if (trigger === null) return;
+          triggerRef.current = trigger;
+          trigger.setAttribute('data-dsh-fast-get-model', 'full-access-trigger');
+          trigger.addEventListener('dblclick', onDoubleClick);
+          syncFullAccessHint(trigger, !trigger.disabled && currentValue !== FULL_ACCESS_PRESET);
+        }
+
+        var observer = new MutationObserver(bind);
+        observer.observe(card, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['title', 'disabled'],
+        });
+        bind();
+        return function () {
+          observer.disconnect();
+          detach();
+        };
+      }, [currentValue, sessionId]);
+
+      var errorBubble = null;
+      if (error !== null && triggerRef.current !== null && typeof document !== 'undefined') {
+        var rect = null;
+        try { rect = triggerRef.current.getBoundingClientRect(); } catch (e) { rect = null; }
+        if (rect !== null && rect.width > 0) {
+          var bubbleWidth = 300;
+          var left = rect.left + rect.width / 2;
+          if (typeof window !== 'undefined') {
+            left = Math.min(
+              Math.max(left, bubbleWidth / 2 + 12),
+              Math.max(bubbleWidth / 2 + 12, window.innerWidth - bubbleWidth / 2 - 12),
+            );
+          }
+          errorBubble = ReactDOM.createPortal(
+            h('div', {
+              role: 'alert',
+              'data-dsh-fast-get-model': 'full-access-error',
+              style: {
+                position: 'fixed',
+                zIndex: 3001,
+                top: (rect.top - 8) + 'px',
+                left: left + 'px',
+                transform: 'translate(-50%, -100%)',
+                boxSizing: 'border-box',
+                width: 'max-content',
+                maxWidth: 'min(300px, calc(100vw - 24px))',
+                padding: '6px 8px',
+                borderRadius: '8px',
+                background: 'var(--dsw-alias-bg-overlay, #242428)',
+                border: '1px solid var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.14))',
+                boxShadow: '0 6px 20px rgba(0, 0, 0, 0.35)',
+                color: 'var(--dsw-alias-state-error-primary, #f87171)',
+                fontFamily: 'inherit',
+                fontSize: '12px',
+                lineHeight: 1.4,
+                whiteSpace: 'normal',
+                pointerEvents: 'none',
+              },
+            }, error),
+            document.body,
+          );
+        }
+      }
+
+      return h(React.Fragment, null,
+        h('span', {
+          ref: hostRef,
+          'data-dsh-fast-get-model': 'full-access-anchor',
+          'aria-hidden': 'true',
+          style: { display: 'none' },
+        }),
+        errorBubble,
+      );
+    }
+
+    /** Entry point rendered by the composer slot. */
+    function ComposerEnhancements(props) {
+      return h(React.Fragment, null,
+        h(FullAccessShortcut, props),
+        h(ModelHistoryTooltip, props),
+      );
+    }
 
     function ModelHistoryTooltip(props) {
       var directory = props.directory;
@@ -461,23 +708,67 @@ window.__ModuleLoader__.load({
     /* --------------------------------------------------------------- plugin -- */
 
     exports.name = 'dsh-fast-get-model';
-    exports.inject = ['slots', 'modelDirectories'];
+    exports.inject = ['slots', 'modelDirectories', 'sessions'];
     exports.apply = function (ctx) {
+      function changePermission(sessionId, preset) {
+        if (!isSafePresetValue(preset) || preset === 'custom') {
+          return Promise.resolve({
+            ok: false,
+            error: { code: 'permission/invalid', message: 'Недопустимый режим доступа' },
+          });
+        }
+        var binding = ctx.sessions.binding(sessionId);
+        var live = binding && binding.session;
+        if (!live) {
+          return Promise.resolve({
+            ok: false,
+            error: { code: 'session/inactive', message: 'Сессия ещё не готова' },
+          });
+        }
+        return Promise.resolve()
+          .then(function () { return live.command('/permission ' + preset); })
+          .then(function (result) {
+            if (!result || result.ok === false) {
+              return result || {
+                ok: false,
+                error: { code: 'permission/switch-failed', message: 'Не удалось переключить доступ' },
+              };
+            }
+            if (!result.value || result.value.matched !== true) {
+              return {
+                ok: false,
+                error: { code: 'permission/unavailable', message: 'Команда /permission недоступна' },
+              };
+            }
+            return { ok: true };
+          })
+          .catch(function (failure) {
+            return {
+              ok: false,
+              error: {
+                code: 'permission/switch-failed',
+                message: failure && failure.message ? failure.message : String(failure),
+              },
+            };
+          });
+      }
+
       ctx.slots.inject('conversation.input.left', function () {
         return ctx.slots.register({
           name: 'conversation.input.left',
           id: 'dsh-fast-get-model',
           order: 100,
-          label: 'Recent model tooltip',
+          label: 'Recent models and Full access shortcut',
           inject: function (sessionId) {
             var directory = ctx.modelDirectories.directoryFor(sessionId);
             return {
               sessionId: sessionId,
               directory: directory.store,
               select: function (selection) { return directory.select(selection); },
+              setPermission: function (preset) { return changePermission(sessionId, preset); },
             };
           },
-        }, ModelHistoryTooltip);
+        }, ComposerEnhancements);
       });
     };
 

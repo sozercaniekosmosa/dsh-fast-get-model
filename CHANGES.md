@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Add a **Full access** shortcut: double-click the stock access-level picker in the composer to switch the current session to `danger-full-access` immediately without the stock risk dialog. A normal click still opens the access-level menu, and the picker stays unlocked.
+- Add a native hover hint about the double click to the access-level picker while preserving its stock title text.
+- Show switching errors in a floating alert. Ignore repeated double clicks while the switch is in flight or Full access is already active.
+
 ## 0.1.1
 
 - Standardize README: version at the top, language links, Russian → Chinese → English.

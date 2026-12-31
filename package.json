@@ -1,7 +1,7 @@
 {
   "name": "dsh-fast-get-model",
-  "version": "0.1.1",
-  "description": "DSH plugin: hovering the composer model selector shows a tooltip with the three most recently used models as a horizontal quick-switch list.",
+  "version": "0.2.0",
+  "description": "DSH plugin: recent-model quick-switch tooltip over the composer model selector and a double-click Full access shortcut on the access-level picker.",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -39,7 +39,9 @@
     "deepseek-harness",
     "model-selector",
     "recent-models",
-    "tooltip"
+    "tooltip",
+    "permission",
+    "full-access"
   ],
   "dsh": {
     "bundle": {
