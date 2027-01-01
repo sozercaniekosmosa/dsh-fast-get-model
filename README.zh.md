@@ -1,6 +1,6 @@
 # dsh-fast-get-model
 
-**版本：0.2.1**
+**版本：0.2.2**
 
 [Русский](README.md) | **中文** | [English](README.en.md)
 
@@ -8,6 +8,11 @@ DeepSeek Harness 插件：将鼠标悬停在编辑器输入框的模型选择器
 
 在输入框中双击自带的访问级别选择器，即可在当前会话的 `danger-full-access` 与上一次普通模式之间切换，
 无需额外确认对话框。普通单击仍会打开访问级别菜单，可在其中选择其他模式。
+
+## 功能
+
+- **快速选择模型：**将鼠标悬停在模型选择器上，点击最近使用的三个模型之一即可切换。
+- **访问级别：**双击选择器可开启/关闭完全权限；单击打开菜单。
 
 详细说明、更新记录与技术细节：
 [中文](https://github.com/sozercaniekosmosa/dsh-fast-get-model/blob/main/DETAILS.zh.md)。

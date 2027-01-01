@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Fix the Full access double-click shortcut in seeded sessions whose client `permissions` projection lags the host (the picker keeps showing the seed preset while the host log already carries the new one): a preset confirmed by a successful `/permission` command is now remembered per session and treated as effective until the projection itself moves, so the next double click toggles back instead of repeating the same switch. The stock picker label itself is host state and is not changed by the plugin.
+
 ## 0.2.1
 
 - Fix the Full access double-click shortcut after an access-mode change: the plugin now recognizes two primary clicks itself instead of relying on a native `dblclick` event and a listener bound to one button node. It works for slower double clicks and when React replaces the access-level button.

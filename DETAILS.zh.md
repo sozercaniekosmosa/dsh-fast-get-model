@@ -26,7 +26,7 @@
 
 - 客户端代码位于 `client.js`，宿主占位入口位于 `index.js`（用于 bundle 的加载器行），bundle 补丁位于 `cordis.patch.yml`。
 - 插件在 `conversation.input.left` 插槽注册一个元素，其中包含两个不可见锚点：一个用于模型浮层，另一个用于访问输入框。插件在 `[data-composer-card]` 内分别通过 `button[aria-haspopup="menu"] [data-model-id]` 查找模型选择按钮、通过 `[data-slot="conversation.input.permission"] button` 查找访问级别按钮；提示与模型浮层所用的绑定会在 DOM 变化时由 `MutationObserver` 刷新。
-- 快捷键由 `document` 捕获阶段的委托 `click` 监听器处理：它检查两次主键单击是否都落在同一个输入框的访问级别按钮上，并比较两次单击的时间和坐标。插件通过标准 `useProjection` 钩子读取会话的 `permissions` 投影，并忽略非主按钮、修饰键、键盘激活、宿主自身的 `disabled` 状态和正在执行的切换请求。自带单击处理不会被拦截：第一次单击打开菜单，第二次关闭菜单，随后由插件执行切换。
+- 快捷键由 `document` 捕获阶段的委托 `click` 监听器处理：它检查两次主键单击是否都落在同一个输入框的访问级别按钮上，并比较两次单击的时间和坐标。插件通过标准 `useProjection` 钩子读取会话的 `permissions` 投影，并记住成功 `/permission` 命令确认的预设（`sessionStorage` 键 `dsh-fast-get-model:permission-commanded:v1:<id>`）：在种子会话中，客户端投影可能滞后于宿主、仍显示种子预设，而命令确认的预设在投影自行变化之前视为当前值，避免每次双击重复发送同一命令。插件并忽略非主按钮、修饰键、键盘激活、宿主自身的 `disabled` 状态和正在执行的切换请求。自带单击处理不会被拦截：第一次单击打开菜单，第二次关闭菜单，随后由插件执行切换。
 - 切换通过 `sessions` 服务执行 `/permission <preset>` 命令，与自带输入框走同一路径，但不经过宿主的确认对话框。启用完全权限时使用 `danger-full-access`；退出时恢复该会话上一次的普通预设。插件以会话 ID 为键将其保存在 `sessionStorage` 中（存储不可用时退回模块内存），因此该记录可跨会话切换和标签页重新加载保留。恢复前会依据当前 `permissionPresets` 目录校验该预设；如果已不存在或不再提供，则使用目录中的普通 `defaultPreset`，目录不可用时回退到 `workspace-write`。派生值 `custom` 和实验性的 `auto` 不会被选作恢复目标。
 - 如果在命令发送前访问模式已经发生变化（例如插件正在读取目录），待处理的切换会被取消，不会覆盖用户更新的选择。
 - 插件会在按钮的 `title` 属性后追加双击提示，同时保留宿主原有文本。完全权限状态下显示退出提示；若 React 覆盖了 `title`，`MutationObserver` 会重新应用当前提示。

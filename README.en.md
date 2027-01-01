@@ -1,6 +1,6 @@
 # dsh-fast-get-model
 
-**Version: 0.2.1**
+**Version: 0.2.2**
 
 [Русский](README.md) | [中文](README.zh.md) | **English**
 
@@ -10,6 +10,11 @@ Double-clicking the stock access-level selector in the composer toggles the
 current session between `danger-full-access` and the last ordinary mode, without
 an extra confirmation dialog. A regular click still opens the access-level menu,
 where another mode can be selected.
+
+## Features
+
+- **Quick model selection:** hover over the model selector and click one of the three most recent models.
+- **Access level:** double-click the selector to toggle Full access on/off; a single click opens the menu.
 
 Detailed notes, changelog, and technical details:
 [English](https://github.com/sozercaniekosmosa/dsh-fast-get-model/blob/main/DETAILS.en.md).

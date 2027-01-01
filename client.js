@@ -48,6 +48,7 @@ window.__ModuleLoader__.load({
     var DOUBLE_CLICK_MAX_DISTANCE_PX = 10;
     var DEFAULT_RESTORE_PRESET = 'workspace-write';
     var REMEMBERED_PERMISSION_PREFIX = 'dsh-fast-get-model:permission-baseline:v1:';
+    var COMMANDED_PERMISSION_PREFIX = 'dsh-fast-get-model:permission-commanded:v1:';
 
     function isSafePresetValue(value) {
       return typeof value === 'string'
@@ -125,6 +126,39 @@ window.__ModuleLoader__.load({
       try {
         if (typeof window !== 'undefined' && window.sessionStorage) {
           window.sessionStorage.setItem(REMEMBERED_PERMISSION_PREFIX + sessionId, preset);
+        }
+      } catch (e) { /* storage may be unavailable */ }
+    }
+
+    // The client `permissions` projection can lag the host in seeded
+    // sessions: the host log already carries the new preset (re-selecting it
+    // is a no-op there), while the picker and this shortcut keep reading the
+    // seed value and send the same preset forever. Remember the last preset
+    // a successful /permission command confirmed for the session and treat
+    // it as effective until the projection itself moves again. Any safe
+    // preset counts here, Full access included; `custom` never does.
+    var commandedPermissions = new Map();
+
+    function readCommandedPermission(sessionId) {
+      if (typeof sessionId !== 'string' || sessionId === '') return null;
+      var stored = null;
+      try {
+        if (typeof window !== 'undefined' && window.sessionStorage) {
+          stored = window.sessionStorage.getItem(COMMANDED_PERMISSION_PREFIX + sessionId);
+        }
+      } catch (e) { /* storage may be unavailable */ }
+      if (isSafePresetValue(stored) && stored !== 'custom') return stored;
+      var cached = commandedPermissions.get(sessionId);
+      return isSafePresetValue(cached) && cached !== 'custom' ? cached : null;
+    }
+
+    function writeCommandedPermission(sessionId, preset) {
+      if (typeof sessionId !== 'string' || sessionId === ''
+        || !isSafePresetValue(preset) || preset === 'custom') return;
+      commandedPermissions.set(sessionId, preset);
+      try {
+        if (typeof window !== 'undefined' && window.sessionStorage) {
+          window.sessionStorage.setItem(COMMANDED_PERMISSION_PREFIX + sessionId, preset);
         }
       } catch (e) { /* storage may be unavailable */ }
     }
@@ -282,9 +316,18 @@ window.__ModuleLoader__.load({
       var requestRef = useRef(0);
       var activeSessionRef = useRef(sessionId);
       var lastClickRef = useRef(null);
-      var currentValueRef = useRef(currentValue);
       var lastKnownValueRef = useRef(currentValue);
-      currentValueRef.current = currentValue;
+      var commandedState = useState(function () { return readCommandedPermission(sessionId); });
+      var commandedValue = commandedState[0];
+      var setCommandedValue = commandedState[1];
+      // A preset confirmed by a successful command wins over a projection
+      // that has not moved yet; once the projection changes again it is the
+      // source of truth and clears the override (see the effect below).
+      var effectiveValue = commandedValue !== null && commandedValue !== currentValue
+        ? commandedValue
+        : currentValue;
+      var effectiveValueRef = useRef(effectiveValue);
+      effectiveValueRef.current = effectiveValue;
       var errorState = useState(null);
       var error = errorState[0];
       var setError = errorState[1];
@@ -297,6 +340,7 @@ window.__ModuleLoader__.load({
           requestRef.current += 1;
           busyRef.current = false;
           setError(null);
+          setCommandedValue(readCommandedPermission(sessionId));
         }
         return function () {
           if (activeSessionRef.current === sessionId) requestRef.current += 1;
@@ -312,6 +356,8 @@ window.__ModuleLoader__.load({
           lastKnownValueRef.current = currentValue;
           requestRef.current += 1;
           busyRef.current = false;
+          // The projection moved: it outranks any remembered command result.
+          if (commandedValue !== null && commandedValue !== currentValue) setCommandedValue(null);
         }
         if (isRestorablePreset(currentValue)) writeRememberedPermission(sessionId, currentValue);
         lastClickRef.current = null;
@@ -330,13 +376,14 @@ window.__ModuleLoader__.load({
       }, [error]);
 
       function activate() {
-        if (busyRef.current || currentValue === null) return;
+        if (busyRef.current || effectiveValue === null) return;
         var generation = ++requestRef.current;
+        var fromValue = effectiveValue;
         busyRef.current = true;
         setError(null);
 
         var target;
-        if (currentValue === FULL_ACCESS_PRESET) {
+        if (fromValue === FULL_ACCESS_PRESET) {
           var remembered = readRememberedPermission(sessionId);
           target = Promise.resolve().then(function () {
             return typeof props.resolveRestorePermission === 'function'
@@ -349,8 +396,8 @@ window.__ModuleLoader__.load({
 
         target
           .then(function (preset) {
-            if (generation !== requestRef.current || currentValueRef.current !== currentValue) return null;
-            if (!isSafePresetValue(preset) || preset === 'custom' || preset === currentValue) {
+            if (generation !== requestRef.current || effectiveValueRef.current !== fromValue) return null;
+            if (!isSafePresetValue(preset) || preset === 'custom' || preset === fromValue) {
               setError('Не удалось переключить режим доступа: подходящий режим не найден');
               return null;
             }
@@ -358,6 +405,15 @@ window.__ModuleLoader__.load({
               .then(function () { return props.setPermission(preset); })
               .then(function (result) {
                 if (generation !== requestRef.current) return;
+                if (result && result.ok !== false) {
+                  // The host confirmed this preset even if its projection
+                  // frame has not reached the picker yet: remember it so the
+                  // next double click toggles back instead of repeating the
+                  // same switch.
+                  writeCommandedPermission(sessionId, preset);
+                  setCommandedValue(preset);
+                  return;
+                }
                 if (!result || result.ok === false) {
                   var detail = '';
                   if (result && result.error) {
@@ -381,7 +437,7 @@ window.__ModuleLoader__.load({
       // click (the stock menu opens), and a slower human double click may not
       // produce a native dblclick at all. Delegation keeps both cases working.
       useEffect(function () {
-        if (currentValue === null || typeof document === 'undefined') return undefined;
+        if (effectiveValue === null || typeof document === 'undefined') return undefined;
 
         function resetClickSequence() { lastClickRef.current = null; }
         function onKeyDown(event) {
@@ -429,7 +485,7 @@ window.__ModuleLoader__.load({
           if (typeof window !== 'undefined') window.removeEventListener('blur', resetClickSequence);
           lastClickRef.current = null;
         };
-      }, [currentValue, sessionId]);
+      }, [effectiveValue, sessionId]);
 
       // The stock permission slot is a single occupant, so keep its trigger
       // and only decorate its tooltip. Click handling above does not depend on
@@ -437,7 +493,7 @@ window.__ModuleLoader__.load({
       // shortcut.
       useEffect(function () {
         var host = hostRef.current;
-        if (currentValue === null || !host || typeof document === 'undefined') return undefined;
+        if (effectiveValue === null || !host || typeof document === 'undefined') return undefined;
         var card = host.closest('[data-composer-card]');
         if (!card) return undefined;
         var trigger = null;
@@ -466,7 +522,7 @@ window.__ModuleLoader__.load({
               trigger.setAttribute('data-dsh-fast-get-model', 'full-access-trigger');
             }
           }
-          if (trigger !== null) syncFullAccessHint(trigger, currentValue, trigger.disabled);
+          if (trigger !== null) syncFullAccessHint(trigger, effectiveValue, trigger.disabled);
         }
 
         var observer = new MutationObserver(bind);
@@ -481,7 +537,7 @@ window.__ModuleLoader__.load({
           observer.disconnect();
           detach();
         };
-      }, [currentValue, sessionId]);
+      }, [effectiveValue, sessionId]);
 
       var errorBubble = null;
       if (error !== null && triggerRef.current !== null && typeof document !== 'undefined') {

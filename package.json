@@ -1,6 +1,6 @@
 {
   "name": "dsh-fast-get-model",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "DSH plugin: recent-model quick-switch tooltip over the composer model selector and a double-click Full access shortcut on the access-level picker.",
   "type": "module",
   "main": "index.js",
