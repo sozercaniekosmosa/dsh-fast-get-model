@@ -51,6 +51,7 @@ Plus `dist/` only if the plugin tracks a build. Must not include `.agents/`, `no
 - Screenshots use absolute raw GitHub URLs (for this repo: `https://raw.githubusercontent.com/sozercaniekosmosa/dsh-fast-get-model/main/assets/...`).
 - Prerequisites describe installing DSH itself (not Pi CLI/`piPath`) with copy-paste commands and a `PATH` note.
 - Version is bumped in `package.json`, `package-lock.json` (root + `packages[""]`), and `CHANGES.md` has the release section instead of `## Unreleased`.
+- DSH versioning is declared: `engines.dsh` and `dsh.compatibility.dsh` in `package.json` carry the same tested range (tested version = running `desktopVersion` in `~/.dsh/dsh-runtimes/dsh-primary-runtime/runtime.json` or `dsh --version`), `dshReleases` marks that version `compatible`, and all `README*`/`DETAILS*` state the range and tested version.
 
 ## README preview approval gate
 
