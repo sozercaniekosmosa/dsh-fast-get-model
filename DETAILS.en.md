@@ -38,7 +38,7 @@ Double-clicking the stock access-level selector toggles the current session betw
 
 ## Installation
 
-DeepSeek Harness (DSH) and a `dsh` command available in `PATH` are required:
+DeepSeek Harness (DSH) `>=0.3.0-rc.1 <0.4.0` (tested on `0.3.0-rc.5`; the range is declared via `engines.dsh` and `dsh.compatibility.dsh` in `package.json`) and a `dsh` command available in `PATH` are required:
 
 ```sh
 dsh --version

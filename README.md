@@ -1,6 +1,8 @@
 # dsh-fast-get-model
 
-**Версия: 0.2.2**
+**Версия: 0.2.3**
+
+**DSH: `>=0.3.0-rc.1 <0.4.0`** (проверено на `0.3.0-rc.5`; см. `engines.dsh` и `dsh.compatibility` в `package.json`).
 
 **Русский** | [中文](README.zh.md) | [English](README.en.md)
 
@@ -23,8 +25,8 @@
 
 ## Установка
 
-Сначала установите DeepSeek Harness (DSH) и убедитесь, что команда `dsh`
-доступна в `PATH`:
+Сначала установите DeepSeek Harness (DSH) версии `>=0.3.0-rc.1 <0.4.0`
+(проверено на `0.3.0-rc.5`) и убедитесь, что команда `dsh` доступна в `PATH`:
 
 ```sh
 dsh --version

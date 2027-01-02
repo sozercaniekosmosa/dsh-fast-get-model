@@ -1,6 +1,8 @@
 # dsh-fast-get-model
 
-**版本：0.2.2**
+**版本：0.2.3**
+
+**DSH：`>=0.3.0-rc.1 <0.4.0`**（已在 `0.3.0-rc.5` 上测试；见 `package.json` 中的 `engines.dsh` 与 `dsh.compatibility`）。
 
 [Русский](README.md) | **中文** | [English](README.en.md)
 
@@ -19,7 +21,7 @@ DeepSeek Harness 插件：将鼠标悬停在编辑器输入框的模型选择器
 
 ## 安装
 
-请先安装 DeepSeek Harness (DSH)，并确认 `dsh` 命令在 `PATH` 中可用：
+请先安装 DeepSeek Harness (DSH) `>=0.3.0-rc.1 <0.4.0`（已在 `0.3.0-rc.5` 上测试），并确认 `dsh` 命令在 `PATH` 中可用：
 
 ```sh
 dsh --version

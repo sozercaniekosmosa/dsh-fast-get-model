@@ -1,6 +1,6 @@
 {
   "name": "dsh-fast-get-model",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "DSH plugin: recent-model quick-switch tooltip over the composer model selector and a double-click Full access shortcut on the access-level picker.",
   "type": "module",
   "main": "index.js",
@@ -43,7 +43,21 @@
     "permission",
     "full-access"
   ],
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.3.0-rc.1 <0.4.0"
+  },
   "dsh": {
+    "compatibility": {
+      "dsh": ">=0.3.0-rc.1 <0.4.0",
+      "dshReleases": {
+        "0.3.0-rc.5": "compatible"
+      },
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     },

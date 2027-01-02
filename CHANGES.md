@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+
+- Add DSH versioning: declare the supported DeepSeek Harness range in `package.json` (`engines.dsh` and `dsh.compatibility.dsh`, `>=0.3.0-rc.1 <0.4.0`, tested on `0.3.0-rc.5`) and state it in all READMEs.
+- Fix the Full access double-click shortcut in seeded Standard sessions again: while the client `permissions` projection lags the host, the stock picker kept showing the seed preset's label, so a successful double click looked like nothing happened (menu opens and closes, label unchanged). The plugin now syncs the picker label to the preset its command confirmed until the projection catches up (localized labels are learned from the picker itself while the projection is authoritative, with built-in fallbacks). Also, a projection merely catching up to the confirmed preset no longer cancels a pending exit from Full access while the restore catalog is being read.
+
 ## 0.2.2
 
 - Fix the Full access double-click shortcut in seeded sessions whose client `permissions` projection lags the host (the picker keeps showing the seed preset while the host log already carries the new one): a preset confirmed by a successful `/permission` command is now remembered per session and treated as effective until the projection itself moves, so the next double click toggles back instead of repeating the same switch. The stock picker label itself is host state and is not changed by the plugin.

@@ -38,7 +38,7 @@
 
 ## 安装
 
-需要先安装 DeepSeek Harness (DSH)，并确保 `dsh` 命令在 `PATH` 中可用：
+需要先安装 DeepSeek Harness (DSH) `>=0.3.0-rc.1 <0.4.0`（已在 `0.3.0-rc.5` 上测试；范围见 `package.json` 中的 `engines.dsh` 与 `dsh.compatibility.dsh`），并确保 `dsh` 命令在 `PATH` 中可用：
 
 ```sh
 dsh --version

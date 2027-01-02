@@ -101,6 +101,58 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // Labels for the stock presets, used only while the client projection
+    // lags behind a preset this shortcut already confirmed (seeded
+    // sessions): the picker then keeps showing the seed preset's label, so
+    // a successful double click looks like nothing happened — the menu
+    // opens and closes and the label never moves. The localized label the
+    // host renders for a preset is learned from the picker itself whenever
+    // the projection is authoritative; these built-in labels are only the
+    // fallback for a preset the picker has not rendered yet in this tab.
+    var FALLBACK_PRESET_LABELS_EN = {
+      'read-only': 'Read Only',
+      'workspace-write': 'Workspace Write',
+      'danger-full-access': 'Full access',
+    };
+    var FALLBACK_PRESET_LABELS_RU = {
+      'read-only': 'Только чтение',
+      'workspace-write': 'Запись в рабочей области',
+      'danger-full-access': 'Полный доступ',
+    };
+
+    function presetFallbackLabel(value) {
+      var lang = '';
+      try {
+        if (typeof document !== 'undefined' && document.documentElement) {
+          lang = document.documentElement.lang || '';
+        }
+        if (lang === '' && typeof navigator !== 'undefined') lang = navigator.language || '';
+      } catch (e) { /* fall through to the conventional display name */ }
+      var table = String(lang).toLowerCase().indexOf('ru') === 0
+        ? FALLBACK_PRESET_LABELS_RU
+        : FALLBACK_PRESET_LABELS_EN;
+      if (table[value]) return table[value];
+      return String(value).split('-').map(function (word) {
+        return word.charAt(0).toUpperCase() + word.slice(1);
+      }).join(' ');
+    }
+
+    // The stock trigger renders its label as a text-only span between the
+    // icon and chevron spans (those carry an svg). Find that span without
+    // depending on a hashed CSS-module class name.
+    function findTriggerLabel(trigger) {
+      if (trigger === null || typeof trigger.querySelectorAll !== 'function') return null;
+      var spans = trigger.querySelectorAll('span');
+      for (var i = 0; i < spans.length; i++) {
+        var span = spans[i];
+        if (span.querySelector('svg') === null
+          && typeof span.textContent === 'string' && span.textContent.trim() !== '') {
+          return span;
+        }
+      }
+      return null;
+    }
+
     // The composer is mounted per session. Keep the last ordinary preset for
     // each session for this tab (sessionStorage survives a reload, the Map is
     // the fallback when storage is unavailable). Presets are re-validated
@@ -317,15 +369,17 @@ window.__ModuleLoader__.load({
       var activeSessionRef = useRef(sessionId);
       var lastClickRef = useRef(null);
       var lastKnownValueRef = useRef(currentValue);
+      // Localized picker labels learned from the stock trigger while the
+      // projection is authoritative (see presetFallbackLabel above).
+      var learnedLabelsRef = useRef(Object.create(null));
       var commandedState = useState(function () { return readCommandedPermission(sessionId); });
       var commandedValue = commandedState[0];
       var setCommandedValue = commandedState[1];
       // A preset confirmed by a successful command wins over a projection
       // that has not moved yet; once the projection changes again it is the
       // source of truth and clears the override (see the effect below).
-      var effectiveValue = commandedValue !== null && commandedValue !== currentValue
-        ? commandedValue
-        : currentValue;
+      var overriding = commandedValue !== null && commandedValue !== currentValue;
+      var effectiveValue = overriding ? commandedValue : currentValue;
       var effectiveValueRef = useRef(effectiveValue);
       effectiveValueRef.current = effectiveValue;
       var errorState = useState(null);
@@ -354,8 +408,17 @@ window.__ModuleLoader__.load({
       useEffect(function () {
         if (lastKnownValueRef.current !== currentValue) {
           lastKnownValueRef.current = currentValue;
-          requestRef.current += 1;
-          busyRef.current = false;
+          // A projection that merely catches up to the preset a switch
+          // already confirmed must not cancel that switch: leaving Full
+          // access awaits the host catalog first, and a catch-up frame
+          // landing during that await would otherwise abort the restore
+          // silently (menu opens and closes, mode stays). Only a genuine
+          // move to a different preset invalidates a pending switch.
+          var caughtUp = commandedValue !== null && commandedValue === currentValue;
+          if (!caughtUp) {
+            requestRef.current += 1;
+            busyRef.current = false;
+          }
           // The projection moved: it outranks any remembered command result.
           if (commandedValue !== null && commandedValue !== currentValue) setCommandedValue(null);
         }
@@ -488,9 +551,10 @@ window.__ModuleLoader__.load({
       }, [effectiveValue, sessionId]);
 
       // The stock permission slot is a single occupant, so keep its trigger
-      // and only decorate its tooltip. Click handling above does not depend on
-      // this binding, so replacing the button can no longer disable the
-      // shortcut.
+      // and only decorate its tooltip (plus, while a commanded preset
+      // overrides a lagging projection, its label text). Click handling
+      // above does not depend on this binding, so replacing the button can
+      // no longer disable the shortcut.
       useEffect(function () {
         var host = hostRef.current;
         if (effectiveValue === null || !host || typeof document === 'undefined') return undefined;
@@ -505,12 +569,50 @@ window.__ModuleLoader__.load({
           }
           return null;
         }
+        var writtenLabel = null;
         function detach() {
           if (trigger === null) return;
+          // Undo a label overwrite still in place, if the host has not
+          // already rendered over it.
+          if (writtenLabel !== null) {
+            if (writtenLabel.el.textContent === writtenLabel.text
+              && currentValue !== null && learnedLabelsRef.current[currentValue]) {
+              writtenLabel.el.textContent = learnedLabelsRef.current[currentValue];
+            }
+            writtenLabel = null;
+          }
           trigger.removeAttribute('data-dsh-fast-get-model');
           syncFullAccessHint(trigger, null, true);
           if (triggerRef.current === trigger) triggerRef.current = null;
           trigger = null;
+        }
+        // While a commanded preset overrides a lagging projection, show
+        // that preset's label on the stock trigger so the switch is
+        // visible instead of an unexplained menu flash. When the
+        // projection is authoritative the label is only learned from, never
+        // touched, so React renders stay in charge.
+        function syncTriggerLabel() {
+          if (trigger === null) return;
+          var labelEl = findTriggerLabel(trigger);
+          if (labelEl === null) return;
+          if (!overriding) {
+            var text = labelEl.textContent;
+            // Never learn our own overwrite back as the host's label: its
+            // provenance (learned vs built-in fallback) is not the host's.
+            var ownWrite = writtenLabel !== null && writtenLabel.el === labelEl
+              && text === writtenLabel.text;
+            if (!ownWrite && currentValue !== null
+              && typeof text === 'string' && text.trim() !== '') {
+              learnedLabelsRef.current[currentValue] = text;
+            }
+            return;
+          }
+          var desired = learnedLabelsRef.current[effectiveValue]
+            || presetFallbackLabel(effectiveValue);
+          if (labelEl.textContent !== desired) {
+            labelEl.textContent = desired;
+            writtenLabel = { el: labelEl, text: desired };
+          }
         }
         function bind() {
           var next = findPermissionTrigger();
@@ -522,7 +624,10 @@ window.__ModuleLoader__.load({
               trigger.setAttribute('data-dsh-fast-get-model', 'full-access-trigger');
             }
           }
-          if (trigger !== null) syncFullAccessHint(trigger, effectiveValue, trigger.disabled);
+          if (trigger !== null) {
+            syncFullAccessHint(trigger, effectiveValue, trigger.disabled);
+            syncTriggerLabel();
+          }
         }
 
         var observer = new MutationObserver(bind);
@@ -537,7 +642,7 @@ window.__ModuleLoader__.load({
           observer.disconnect();
           detach();
         };
-      }, [effectiveValue, sessionId]);
+      }, [currentValue, effectiveValue, sessionId]);
 
       var errorBubble = null;
       if (error !== null && triggerRef.current !== null && typeof document !== 'undefined') {
